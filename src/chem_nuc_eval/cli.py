@@ -6,7 +6,6 @@ import argparse
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Optional
 
 from chem_nuc_eval.clients import GeminiClient, MockModelClient, ModelClient, OpenAICompatibleClient
 from chem_nuc_eval.runner import format_markdown_report, run_evaluation
@@ -35,7 +34,7 @@ def _cmd_validate(dataset: Path) -> int:
     return 0
 
 
-def _cmd_demo(dataset: Path, output_dir: Optional[Path]) -> int:
+def _cmd_demo(dataset: Path, output_dir: Path | None) -> int:
     items = load_dataset(dataset)
     lookup = {item.id: item for item in items}
     runs = []
@@ -128,7 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "validate":

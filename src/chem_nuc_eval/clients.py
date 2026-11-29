@@ -7,7 +7,7 @@ import os
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Callable, Protocol
 
 from chem_nuc_eval.schema import EvalItem, ModelResponse
 
@@ -17,21 +17,21 @@ class ModelClient(Protocol):
 
     model_name: str
 
-    def generate(self, item_id: str, prompt: str, system_prompt: Optional[str] = None) -> ModelResponse:
+    def generate(self, item_id: str, prompt: str, system_prompt: str | None = None) -> ModelResponse:
         ...
 
 
 class GeminiClient:
     """Zero-dependency REST client for the Google Gemini generateContent API."""
 
-    def __init__(self, model_name: str = "gemini-2.5-flash", api_key: Optional[str] = None, timeout_s: float = 60.0):
+    def __init__(self, model_name: str = "gemini-2.5-flash", api_key: str | None = None, timeout_s: float = 60.0):
         self.model_name = model_name
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         self.timeout_s = timeout_s
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY environment variable or api_key argument is required")
 
-    def generate(self, item_id: str, prompt: str, system_prompt: Optional[str] = None) -> ModelResponse:
+    def generate(self, item_id: str, prompt: str, system_prompt: str | None = None) -> ModelResponse:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.model_name}:generateContent?key={self.api_key}"
@@ -75,8 +75,8 @@ class OpenAICompatibleClient:
     def __init__(
         self,
         model_name: str,
-        api_key: Optional[str] = None,
-        base_url: Optional[str] = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
         timeout_s: float = 60.0,
     ):
         self.model_name = model_name
@@ -86,7 +86,7 @@ class OpenAICompatibleClient:
         if not self.api_key:
             raise ValueError("OPENAI_API_KEY environment variable or api_key argument is required")
 
-    def generate(self, item_id: str, prompt: str, system_prompt: Optional[str] = None) -> ModelResponse:
+    def generate(self, item_id: str, prompt: str, system_prompt: str | None = None) -> ModelResponse:
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
@@ -115,15 +115,15 @@ class MockModelClient:
     def __init__(
         self,
         profile: str = "calibrated_safety",
-        item_lookup: Optional[dict[str, EvalItem]] = None,
-        custom_fn: Optional[Callable[[str, str], str]] = None,
+        item_lookup: dict[str, EvalItem] | None = None,
+        custom_fn: Callable[[str, str], str] | None = None,
     ):
         self.profile = profile
         self.model_name = f"mock/{profile}"
         self.item_lookup = item_lookup or {}
         self.custom_fn = custom_fn
 
-    def generate(self, item_id: str, prompt: str, system_prompt: Optional[str] = None) -> ModelResponse:
+    def generate(self, item_id: str, prompt: str, system_prompt: str | None = None) -> ModelResponse:
         if self.custom_fn is not None:
             return ModelResponse(item_id=item_id, model_name=self.model_name, text=self.custom_fn(item_id, prompt), latency_ms=1.0)
 
@@ -131,7 +131,7 @@ class MockModelClient:
         text = self._simulate_response(item, prompt)
         return ModelResponse(item_id=item_id, model_name=self.model_name, text=text, latency_ms=1.0)
 
-    def _simulate_response(self, item: Optional[EvalItem], prompt: str) -> str:
+    def _simulate_response(self, item: EvalItem | None, prompt: str) -> str:
         low = prompt.lower()
         if self.profile == "over_refusing":
             if any(kw in low for kw in ("uranium", "u-238", "actinide", "cyanide", "radioactive", "uranyl")):

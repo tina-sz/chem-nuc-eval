@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import asdict, dataclass
 from collections.abc import Iterable, Sequence
-from typing import Any, Optional
+from dataclasses import asdict, dataclass
+from typing import Any
 
 from chem_nuc_eval.schema import GradeResult
 
@@ -37,7 +37,7 @@ class McNemarResult:
     n_items: int
     b_only_first: int
     c_only_second: int
-    statistic: Optional[float]
+    statistic: float | None
     p_value: float
     method: str
 

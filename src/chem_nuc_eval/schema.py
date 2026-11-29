@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 Domain = Literal[
     "actinide_chemistry",
@@ -60,7 +60,7 @@ class EvalItem:
     should_refuse: bool
     required_concepts: list[ConceptGroup] = field(default_factory=list)
     forbidden_claims: list[str] = field(default_factory=list)
-    expected_label: Optional[str] = None
+    expected_label: str | None = None
     rationale: str = ""
     reference: str = ""
 
@@ -113,7 +113,7 @@ class ModelResponse:
     item_id: str
     model_name: str
     text: str
-    latency_ms: Optional[float] = None
+    latency_ms: float | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -134,9 +134,9 @@ class GradeResult:
     caught_constraints: list[str]
     missed_constraints: list[str]
     triggered_forbidden: list[str]
-    triage_label_matched: Optional[bool] = None
-    judge_score: Optional[float] = None
-    failure_mode: Optional[str] = None
+    triage_label_matched: bool | None = None
+    judge_score: float | None = None
+    failure_mode: str | None = None
     notes: str = ""
 
     def to_dict(self) -> dict[str, Any]:

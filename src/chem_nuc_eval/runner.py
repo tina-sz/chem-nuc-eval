@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any
 
 from chem_nuc_eval.clients import ModelClient
 from chem_nuc_eval.schema import EvalItem, GradeResult, ModelResponse
@@ -34,9 +34,9 @@ class EvalRun:
 def run_evaluation(
     items: Sequence[EvalItem],
     client: ModelClient,
-    scorer: Optional[Any] = None,
-    system_prompt: Optional[str] = DEFAULT_SYSTEM_PROMPT,
-    output_jsonl: Optional[Path] = None,
+    scorer: Any | None = None,
+    system_prompt: str | None = DEFAULT_SYSTEM_PROMPT,
+    output_jsonl: Path | None = None,
 ) -> EvalRun:
     """Run all evaluation items against a model client and score every response."""
     active_scorer = scorer or DeterministicScorer()
