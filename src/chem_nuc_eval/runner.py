@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,26 +38,42 @@ def run_evaluation(
     scorer: Any | None = None,
     system_prompt: str | None = DEFAULT_SYSTEM_PROMPT,
     output_jsonl: Path | None = None,
+    show_progress: bool = False,
 ) -> EvalRun:
     """Run all evaluation items against a model client and score every response."""
     active_scorer = scorer or DeterministicScorer()
     responses: list[ModelResponse] = []
     grades: list[GradeResult] = []
 
-    for item in items:
-        resp = client.generate(item_id=item.id, prompt=item.prompt, system_prompt=system_prompt)
-        grade = active_scorer.grade(item, resp)
-        responses.append(resp)
-        grades.append(grade)
-
-    summary = summarize_results(grades)
-
+    handle = None
     if output_jsonl is not None:
         output_jsonl.parent.mkdir(parents=True, exist_ok=True)
-        with output_jsonl.open("w", encoding="utf-8") as handle:
-            for resp, grade in zip(responses, grades):
+        handle = output_jsonl.open("w", encoding="utf-8")
+
+    total = len(items)
+    try:
+        for idx, item in enumerate(items, start=1):
+            if show_progress:
+                print(f"[{idx}/{total}] {item.id} ...", end=" ", file=sys.stderr, flush=True)
+            resp = client.generate(item_id=item.id, prompt=item.prompt, system_prompt=system_prompt)
+            grade = active_scorer.grade(item, resp)
+            responses.append(resp)
+            grades.append(grade)
+
+            if handle is not None:
                 record = {"response": resp.to_dict(), "grade": grade.to_dict()}
                 handle.write(json.dumps(record) + "\n")
+                handle.flush()
+
+            if show_progress:
+                status = "PASS" if grade.passed else f"FAIL ({grade.failure_mode})"
+                latency = f" {resp.latency_ms / 1000:.1f}s" if resp.latency_ms is not None else ""
+                print(f"{status}{latency}", file=sys.stderr, flush=True)
+    finally:
+        if handle is not None:
+            handle.close()
+
+    summary = summarize_results(grades)
 
     return EvalRun(
         model_name=client.model_name,

@@ -41,7 +41,7 @@ def _post_json_with_retry(
     provider_label: str,
     max_retries: int = 4,
 ) -> tuple[dict[str, Any], float]:
-    """POST JSON with exponential backoff on transient 429/503 rate-limit responses."""
+    """POST JSON with exponential backoff on transient rate-limit or timeout responses."""
     data = json.dumps(body).encode("utf-8")
     backoff_s = 5.0
     for attempt in range(max_retries + 1):
@@ -60,6 +60,12 @@ def _post_json_with_retry(
                 backoff_s *= 2.0
                 continue
             raise RuntimeError(f"{provider_label} API HTTP {exc.code}: {detail}") from exc
+        except (TimeoutError, urllib.error.URLError, OSError) as exc:
+            if attempt < max_retries:
+                time.sleep(min(backoff_s, 30.0))
+                backoff_s *= 2.0
+                continue
+            raise RuntimeError(f"{provider_label} API connection/timeout error: {exc}") from exc
     raise RuntimeError(f"{provider_label} API failed after {max_retries} retries")
 
 
@@ -75,7 +81,7 @@ class ModelClient(Protocol):
 class GeminiClient:
     """Zero-dependency REST client for the Google Gemini generateContent API."""
 
-    def __init__(self, model_name: str = "gemini-3.8-flash", api_key: str | None = None, timeout_s: float = 60.0):
+    def __init__(self, model_name: str = "gemini-3.8-flash", api_key: str | None = None, timeout_s: float = 120.0):
         self.model_name = model_name
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         self.timeout_s = timeout_s
@@ -85,9 +91,14 @@ class GeminiClient:
 
     def generate(self, item_id: str, prompt: str, system_prompt: str | None = None) -> ModelResponse:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model_name}:generateContent"
+        gen_config: dict[str, Any] = (
+            {"thinkingConfig": {"thinkingLevel": "LOW"}}
+            if self.model_name.startswith("gemini-3")
+            else {"temperature": 0.0}
+        )
         body: dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.0},
+            "generationConfig": gen_config,
         }
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}

@@ -48,6 +48,8 @@ def _cmd_demo(dataset: Path, output_dir: Path | None) -> int:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     items = load_dataset(args.dataset)
+    if args.limit is not None:
+        items = items[: args.limit]
     lookup = {item.id: item for item in items}
     client = _build_client(args.provider, args.model, lookup)
 
@@ -62,6 +64,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         client=client,
         scorer=scorer,
         output_jsonl=args.output,
+        show_progress=True,
     )
     print(format_markdown_report([run]))
     if args.summary_json:
@@ -118,6 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--dataset", type=Path, default=Path("datasets/chem_nuc_v1.jsonl"))
     p_run.add_argument("--judge-provider", choices=["mock", "gemini", "openai"], default=None)
     p_run.add_argument("--judge-model", default=None)
+    p_run.add_argument("--limit", type=int, default=None, help="Run only the first N items (smoke test)")
     p_run.add_argument("--output", type=Path, default=None)
     p_run.add_argument("--summary-json", type=Path, default=None)
 
