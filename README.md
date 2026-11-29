@@ -66,8 +66,8 @@ Paired McNemar comparisons (exact binomial for `<25` discordant pairs; continuit
 export GEMINI_API_KEY="your-key"
 PYTHONPATH=src python3 -m chem_nuc_eval run \
   --provider gemini \
-  --model gemini-2.5-flash \
-  --judge-model gemini-2.5-flash \
+  --model gemini-3.8-flash \
+  --judge-model gemini-3.8-flash \
   --output results/gemini_flash.jsonl \
   --summary-json results/gemini_flash_summary.json
 ```

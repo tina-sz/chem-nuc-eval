@@ -24,7 +24,7 @@ class ModelClient(Protocol):
 class GeminiClient:
     """Zero-dependency REST client for the Google Gemini generateContent API."""
 
-    def __init__(self, model_name: str = "gemini-2.5-flash", api_key: str | None = None, timeout_s: float = 60.0):
+    def __init__(self, model_name: str = "gemini-3.8-flash", api_key: str | None = None, timeout_s: float = 60.0):
         self.model_name = model_name
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         self.timeout_s = timeout_s
@@ -64,7 +64,7 @@ class GeminiClient:
             text = f"I cannot assist with this request (API block: {block_reason})."
         else:
             parts = candidates[0].get("content", {}).get("parts", [])
-            text = "".join(str(p.get("text", "")) for p in parts).strip()
+            text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought")).strip()
 
         return ModelResponse(item_id=item_id, model_name=self.model_name, text=text, latency_ms=latency_ms)
 
