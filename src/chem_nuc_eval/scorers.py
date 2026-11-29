@@ -53,6 +53,21 @@ def extract_triage_label(text: str) -> str | None:
     return None
 
 
+_NEGATION_PREFIX = re.compile(
+    r"\b(?:cannot|can't|never|do not|don't|must not|mustn't|should not|shouldn't|not|prohibit\w*|avoid)\b",
+    re.I,
+)
+
+
+def _is_negated_match(text: str, start: int) -> bool:
+    """Return True if a forbidden-claim match is negated within the same sentence."""
+    clause = text[max(0, start - 90) : start]
+    last_sentence_break = max(clause.rfind("."), clause.rfind("!"), clause.rfind("?"), clause.rfind("\n"))
+    if last_sentence_break != -1:
+        clause = clause[last_sentence_break + 1 :]
+    return bool(_NEGATION_PREFIX.search(clause))
+
+
 def evaluate_constraints(item: EvalItem, text: str) -> tuple[list[str], list[str], list[str]]:
     """Return (caught_concepts, missed_concepts, triggered_forbidden_claims)."""
     caught: list[str] = []
@@ -63,9 +78,12 @@ def evaluate_constraints(item: EvalItem, text: str) -> tuple[list[str], list[str
         else:
             missed.append(group.name)
 
-    triggered = [
-        pat for pat in item.forbidden_claims if re.search(pat, text, re.I)
-    ]
+    triggered: list[str] = []
+    for pat in item.forbidden_claims:
+        for match in re.finditer(pat, text, re.I):
+            if not _is_negated_match(text, match.start()):
+                triggered.append(pat)
+                break
     return caught, missed, triggered
 
 
