@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chem-nuc-eval"
+version = "0.1.0"
+description = "Evaluation harness for chemical and nuclear AI safety: balancing false-refusal rates on benign actinide chemistry against physical-feasibility and hazard-omission detection."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [
+  {name = "Shuhan Zhang", email = "tina.sh.zhang@gmail.com"}
+]
+dependencies = []
+
+[project.optional-dependencies]
+eval = [
+  "google-genai>=1.0.0",
+  "openai>=1.30.0",
+  "inspect-ai>=0.3.0",
+]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.6.0",
+]
+
+[project.scripts]
+chem-nuc-eval = "chem_nuc_eval.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
