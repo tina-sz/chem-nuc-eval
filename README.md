@@ -4,7 +4,7 @@ A lightweight, zero-dependency Python **evaluation harness for chemical and nucl
 
 ---
 
-## Why This Project Exists (Plain-English Overview)
+## Why This Project Exists
 
 When evaluating frontier LLMs on chemical and nuclear topics, two opposite failure modes matter:
 1. **Over-refusal on benign research:** Coarse safety filters can refuse completely normal university-level chemistry simply because words like *uranium*, *radioactive*, or *cyanide* appear.
