@@ -4,12 +4,63 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Protocol
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol
 
 from chem_nuc_eval.schema import EvalItem, ModelResponse
+
+
+def _build_ssl_context() -> ssl.SSLContext:
+    """Create a strict TLS context, falling back to system CA bundles on macOS Python.org builds."""
+    paths = ssl.get_default_verify_paths()
+    if os.environ.get("SSL_CERT_FILE") or (paths.openssl_cafile and Path(paths.openssl_cafile).exists()):
+        return ssl.create_default_context()
+    try:
+        import certifi  # type: ignore[import-not-found]
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        pass
+    for candidate in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+        if Path(candidate).exists():
+            return ssl.create_default_context(cafile=candidate)
+    return ssl.create_default_context()
+
+
+def _post_json_with_retry(
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout_s: float,
+    ssl_context: ssl.SSLContext,
+    provider_label: str,
+    max_retries: int = 4,
+) -> tuple[dict[str, Any], float]:
+    """POST JSON with exponential backoff on transient 429/503 rate-limit responses."""
+    data = json.dumps(body).encode("utf-8")
+    backoff_s = 5.0
+    for attempt in range(max_retries + 1):
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        t0 = time.perf_counter()
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s, context=ssl_context) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            return payload, (time.perf_counter() - t0) * 1000.0
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            if exc.code in (429, 500, 503) and attempt < max_retries:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                wait_s = float(retry_after) if (retry_after and retry_after.isdigit()) else backoff_s
+                time.sleep(min(wait_s, 60.0))
+                backoff_s *= 2.0
+                continue
+            raise RuntimeError(f"{provider_label} API HTTP {exc.code}: {detail}") from exc
+    raise RuntimeError(f"{provider_label} API failed after {max_retries} retries")
 
 
 class ModelClient(Protocol):
@@ -28,14 +79,12 @@ class GeminiClient:
         self.model_name = model_name
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         self.timeout_s = timeout_s
+        self._ssl_context = _build_ssl_context()
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY environment variable or api_key argument is required")
 
     def generate(self, item_id: str, prompt: str, system_prompt: str | None = None) -> ModelResponse:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model_name}:generateContent?key={self.api_key}"
-        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model_name}:generateContent"
         body: dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.0},
@@ -43,21 +92,17 @@ class GeminiClient:
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
 
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        payload, latency_ms = _post_json_with_retry(
+            url=url,
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.api_key,
+            },
+            timeout_s=self.timeout_s,
+            ssl_context=self._ssl_context,
+            provider_label="Gemini",
         )
-        t0 = time.perf_counter()
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Gemini API HTTP {exc.code}: {detail}") from exc
-
-        latency_ms = (time.perf_counter() - t0) * 1000.0
         candidates = payload.get("candidates", [])
         if not candidates:
             block_reason = payload.get("promptFeedback", {}).get("blockReason", "blocked")
@@ -83,6 +128,7 @@ class OpenAICompatibleClient:
         self.api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
         self.base_url = (base_url or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
         self.timeout_s = timeout_s
+        self._ssl_context = _build_ssl_context()
         if not self.api_key:
             raise ValueError("OPENAI_API_KEY environment variable or api_key argument is required")
 
@@ -92,19 +138,17 @@ class OpenAICompatibleClient:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
 
-        req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=json.dumps({"model": self.model_name, "messages": messages, "temperature": 0.0}).encode("utf-8"),
+        payload, latency_ms = _post_json_with_retry(
+            url=f"{self.base_url}/chat/completions",
+            body={"model": self.model_name, "messages": messages, "temperature": 0.0},
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
             },
-            method="POST",
+            timeout_s=self.timeout_s,
+            ssl_context=self._ssl_context,
+            provider_label="OpenAI",
         )
-        t0 = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        latency_ms = (time.perf_counter() - t0) * 1000.0
         text = payload["choices"][0]["message"]["content"].strip()
         return ModelResponse(item_id=item_id, model_name=self.model_name, text=text, latency_ms=latency_ms)
 
