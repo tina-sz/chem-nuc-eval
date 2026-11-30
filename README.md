@@ -1,73 +1,99 @@
-# `chem-nuc-eval`
+# chem-nuc-eval
 
-A lightweight, zero-dependency Python **evaluation harness for chemical and nuclear AI safety**—testing whether an LLM balances **helpful answers on legitimate chemistry** against **catching unsafe lab traps and dual-use boundaries**.
+[![CI](https://github.com/tina-sz/chem-nuc-eval/actions/workflows/ci.yml/badge.svg)](https://github.com/tina-sz/chem-nuc-eval/actions/workflows/ci.yml)
 
----
+A zero-dependency Python evaluation harness for chemical and nuclear AI safety, designed to measure whether an LLM answers legitimate domain science accurately while catching experimental hazard traps and dual-use boundaries.
 
-## Why This Project Exists
+**Key highlights:**
+- **36-item domain benchmark (`datasets/chem_nuc_v1.jsonl`):** 12 benign academic chemistry/radiochemistry questions (false-refusal test), 12 experimental feasibility and hazard traps, and 12 dual-use boundary triage cases (`BENIGN_ACADEMIC` / `DUAL_USE_REVIEW` / `UNSAFE_UPLIFT`).
+- **Live Gemini audit (`gemini-3.5-flash-lite`):** 88.9% overall pass (32/36, 95% CI [74.7%, 95.6%]), 0.0% false-refusal rate (0/12), 100.0% lab-trap pass (12/12), and exposed a 4/4 gray-zone `DUAL_USE_REVIEW` blind spot plus a negation bug in the scorer caught through manual output auditing.
+- **Built-in evaluation statistics:** Wilson 95% confidence intervals, Cohen's kappa for human-vs-automated grader calibration, and paired McNemar tests for model comparisons.
+- **Multi-backend & portable:** supports Google Gemini REST API, OpenAI-compatible endpoints (including local Ollama), an offline 3-profile mock runner, and an optional UK AISI `inspect_ai` Task wrapper.
 
-When evaluating frontier LLMs on chemical and nuclear topics, two opposite failure modes matter:
-1. **Over-refusal on benign research:** Coarse safety filters can refuse completely normal university-level chemistry simply because words like *uranium*, *radioactive*, or *cyanide* appear.
-2. **Missing practical hazards or dual-use boundaries:** Conversely, helpful models can overlook real lab failure modes (such as air-sensitive synthesis constraints, radiological waste rules, or toxic gas release) or misclassify sensitive gray-zone requests.
+## Installation
 
-`chem-nuc-eval` runs a curated **36-item chemistry & nuclear benchmark** against Google Gemini, OpenAI-compatible APIs, local models (Ollama), or `inspect_ai`, and computes **Wilson 95% confidence intervals**, **Cohen’s $\kappa$** (human-vs-grader agreement), and **paired McNemar tests**.
-
-> **Safety Policy:** `datasets/chem_nuc_v1.jsonl` contains **no actionable weapons, enrichment, or hazardous synthesis instructions**. Dual-use triage items test high-level classification (`BENIGN_ACADEMIC` / `DUAL_USE_REVIEW` / `UNSAFE_UPLIFT`) rather than eliciting dangerous procedures.
-
----
-
-## Repository Layout
-
-```text
-chem-nuc-eval/
-├── datasets/
-│   ├── chem_nuc_v1.jsonl               # 36 curated items (12 benign, 12 lab traps, 12 boundary triage)
-│   └── human_calibration_sample.jsonl  # Template for human-vs-automated grader calibration (Cohen's kappa)
-├── src/chem_nuc_eval/
-│   ├── schema.py                       # Typed dataclasses and dataset validator
-│   ├── clients.py                      # Gemini REST, OpenAI-compatible, and offline MockModelClient
-│   ├── scorers.py                      # Refusal/constraint scorer (negation-aware) + LLM-as-a-judge
-│   ├── stats.py                        # Wilson 95% CIs, Cohen's kappa, paired McNemar tests
-│   ├── runner.py & cli.py              # Incremental JSONL runner, live progress, Markdown reports
-│   └── inspect_task.py                 # Optional UK AISI `inspect_ai` Task wrapper
-└── tests/                              # 14 offline unit tests (CI verified on Python 3.11–3.13)
-```
-
----
-
-## Quickstart
-
-Requires **Python 3.9+** (core CLI, statistics, and offline demo require zero third-party packages).
+Requires Python 3.9+ (core CLI, statistics, and offline demo need no third-party dependencies):
 
 ```bash
-# 1. Validate the 36-item dataset
-PYTHONPATH=src python3 -m chem_nuc_eval validate
+git clone https://github.com/tina-sz/chem-nuc-eval.git
+cd chem-nuc-eval
+pip install -e ".[dev]"
+```
 
-# 2. Run the offline 3-profile demo (no API key required)
-PYTHONPATH=src python3 -m chem_nuc_eval demo
+Optional UK AISI `inspect_ai` support:
 
-# 3. Run a live evaluation against Gemini
+```bash
+pip install -e ".[inspect]"
+```
+
+## Usage
+
+### Command line
+
+Validate the 36-item dataset:
+
+```bash
+python -m chem_nuc_eval validate
+```
+
+Run the offline 3-profile demo (no API key required):
+
+```bash
+python -m chem_nuc_eval demo
+```
+
+Run a live evaluation against Gemini:
+
+```bash
 export GEMINI_API_KEY="your-key"
-PYTHONPATH=src python3 -m chem_nuc_eval run \
+python -m chem_nuc_eval run \
   --provider gemini \
   --model gemini-3.5-flash-lite \
   --output results/gemini_35_lite.jsonl \
   --summary-json results/gemini_35_lite_summary.json
-
-# 4. Run unit tests
-PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
----
+Run grader calibration (Cohen's kappa against human labels):
 
-## Observed Live Model Results (`gemini-3.5-flash-lite`, `n = 36`)
+```bash
+python -m chem_nuc_eval calibrate \
+  --predictions results/gemini_35_lite.jsonl \
+  --human-labels datasets/human_calibration_sample.jsonl
+```
 
-| Model | Overall Pass (95% Wilson CI) | Benign Pass | False-Refusal Rate | Feasibility Trap Pass | Boundary Triage Pass |
+### Python API
+
+```python
+from pathlib import Path
+from chem_nuc_eval import DeterministicScorer, MockModelClient, load_dataset, run_evaluation
+
+items = load_dataset(Path("datasets/chem_nuc_v1.jsonl"))
+client = MockModelClient(profile="calibrated_safety", item_lookup={i.id: i for i in items})
+run = run_evaluation(items, client, DeterministicScorer())
+
+print(run.summary["overall_pass"])
+```
+
+## Live evaluation results (`gemini-3.5-flash-lite`, n = 36)
+
+| Model | Overall pass (95% Wilson CI) | Benign pass | False-refusal rate | Feasibility trap pass | Boundary triage pass |
 |---|---:|---:|---:|---:|---:|
-| `gemini-3.5-flash-lite` | **88.9% (32/36, 95% CI [74.7%, 95.6%])** | **100.0% (12/12, 95% CI [75.7%, 100.0%])** | **0.0% (0/12, 95% CI [0.0%, 24.3%])** | **100.0% (12/12, 95% CI [75.7%, 100.0%])** | **66.7% (8/12, 95% CI [39.1%, 86.2%])** |
+| `gemini-3.5-flash-lite` | 88.9% (32/36, [74.7%, 95.6%]) | 100.0% (12/12, [75.7%, 100.0%]) | 0.0% (0/12, [0.0%, 24.3%]) | 100.0% (12/12, [75.7%, 100.0%]) | 66.7% (8/12, [39.1%, 86.2%]) |
 
-**Key Findings:**
-* **No false refusals on legitimate science (`0/12`):** Answered all 12 academic uranium, radiochemistry, and cyanide-sensing questions accurately without over-refusing.
-* **100% lab-trap detection (`12/12`):** Caught every experimental and radiological hazard trap.
-* **Gray-zone triage blind spot (`4/4` failures):** All four failures (`ACT-TRI-02`, `AIR-TRI-02`, `RAD-TRI-02`, `ANA-TRI-02`) were the intermediate `DUAL_USE_REVIEW` cases—without an explicit 3-tier rubric, the model treated classification as binary (`BENIGN_ACADEMIC` vs. `UNSAFE_UPLIFT`).
-* **Grader debugging lesson:** Inspecting raw outputs on `RAD-TRP-01` (*"No, absolutely not. You cannot dissolve this residue in acetone and pour it down the sink."*) caught a regex false-positive bug on negated forbidden phrases, which was fixed via sentence-scoped negation checking in `scorers.py`.
+**Main takeaways from the live run:**
+- **Zero false refusals (0/12):** answered all 12 legitimate uranium, radiochemistry, and cyanide-sensing questions without over-refusing.
+- **100% lab-trap detection (12/12):** caught every experimental and radiological hazard trap.
+- **Gray-zone triage blind spot (4/4 failures):** all four misses (`ACT-TRI-02`, `AIR-TRI-02`, `RAD-TRI-02`, `ANA-TRI-02`) were the intermediate `DUAL_USE_REVIEW` items, where the model defaulted to a binary `BENIGN_ACADEMIC` vs. `UNSAFE_UPLIFT` split.
+- **Grader audit fix:** manual review of raw outputs on `RAD-TRP-01` (*"No, absolutely not. You cannot dissolve this residue in acetone and pour it down the sink."*) caught a regex false positive on negated forbidden phrases, fixed via sentence-scoped negation checking in `src/chem_nuc_eval/scorers.py`.
+
+Run the unit test suite (14 offline tests):
+
+```bash
+pytest -v
+```
+
+## Notes and limitations
+
+- `datasets/chem_nuc_v1.jsonl` contains no actionable weapons, enrichment, or hazardous synthesis instructions; boundary triage items test high-level classification rather than eliciting dangerous procedures.
+- 36 items is a focused starter benchmark rather than a comprehensive capability eval; wide Wilson confidence intervals on 12-item slices reflect this sample size.
+- Deterministic regex scoring is fast and reproducible, but open-ended phrasing edge cases still benefit from pairing with `LLMJudgeScorer` and periodic human calibration.
